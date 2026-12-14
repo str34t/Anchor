@@ -411,6 +411,9 @@ final class AppState: ObservableObject {
         restorePending = false
         config.didSetup = true
         persist()
+        // A previous full uninstall stopped the session; without this the eject
+        // veto would stay silently off after re-enabling in the same session.
+        guard_.start()
         if !Installer.loginItemEnabled {
             if let err = Installer.setLoginItem(true) {
                 banner = L.t("banner.loginFail", [err])

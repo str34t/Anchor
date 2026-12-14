@@ -11,8 +11,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var setupWindow: NSWindow?
     private var setupHost: NSHostingController<SetupView>?
     private var cancellables = Set<AnyCancellable>()
-    private var iconCache: [String: NSImage] = [:]
-    private var paintedKey = ""
 
     func applicationDidFinishLaunching(_ note: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -150,7 +148,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         button.target = self
         button.action = #selector(togglePopover(_:))
         button.sendAction(on: [.leftMouseUp, .rightMouseUp])
-        paintedKey = ""
         paintStatusIcon()
     }
 
@@ -167,40 +164,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             state.events.add(.warn, "ev.statusIcon.rebuilt", "ev.statusIcon.rebuilt.detail")
         }
         if statusItem.button?.image == nil {
-            paintedKey = ""
             paintStatusIcon()
         }
     }
 
-    /// `contentTintColor` renders the symbol black on a dark menu bar, so the
-    /// colour is baked into the bitmap instead of being applied at draw time.
-    /// Only fixed palette colours are used: a baked appearance-dependent colour
-    /// would go stale when the menu bar switches between light and dark.
+    /// Template rendering keeps the icon identical to the other menu bar items:
+    /// white on a dark menu bar, dark on a light one. `contentTintColor` must stay
+    /// nil — on macOS 27 it paints the symbol pure black (agents.md §7.11).
     private func paintStatusIcon() {
         guard let button = statusItem?.button else { return }
-        let (key, color): (String, NSColor) = {
-            switch state.health {
-            case .anchored: return ("anchored", NSColor(AnchorPalette.accent))
-            case .visible, .misplaced: return ("warn", NSColor(AnchorPalette.warning))
-            case .busy: return ("busy", NSColor(AnchorPalette.info))
-            case .offline: return ("offline", NSColor(AnchorPalette.faint))
-            case .unconfigured: return ("fresh", NSColor(AnchorPalette.accent2))
-            }
-        }()
         button.toolTip = L.t("status.tooltip", [state.health.label])
-        if key == paintedKey, button.image != nil { return }
-        let image = iconCache[key] ?? {
-            guard let base = NSImage(systemSymbolName: "internaldrive",
-                                     accessibilityDescription: "Anchor") else { return nil }
-            let cfg = NSImage.SymbolConfiguration(paletteColors: [color])
-            guard let tinted = base.withSymbolConfiguration(cfg) else { return nil }
-            tinted.isTemplate = false
-            iconCache[key] = tinted
-            return tinted
-        }()
+        if button.image != nil { return }
+        let image = NSImage(systemSymbolName: "internaldrive", accessibilityDescription: "Anchor")
+        image?.isTemplate = true
         button.contentTintColor = nil
         button.image = image
-        paintedKey = key
     }
 
     private func buildPopover() {

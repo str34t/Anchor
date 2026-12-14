@@ -282,6 +282,23 @@ struct IconButtonStyle: ButtonStyle {
     }
 }
 
+struct LangButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 9.5, weight: .semibold))
+            .foregroundStyle(AnchorPalette.muted)
+            .frame(width: 30, height: 26)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(Color.white.opacity(configuration.isPressed ? 0.10 : 0.04))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(AnchorPalette.stroke.opacity(0.8), lineWidth: 1)
+            )
+    }
+}
+
 struct MetaChip: View {
     let symbol: String
     let text: String
@@ -310,11 +327,11 @@ struct EventRow: View {
                 .foregroundStyle(event.kind.tint)
                 .frame(width: 16, height: 16)
             VStack(alignment: .leading, spacing: 1.5) {
-                Text(event.title)
+                Text(event.displayTitle)
                     .font(.system(size: 11.5, weight: .medium))
                     .foregroundStyle(AnchorPalette.text.opacity(0.92))
-                if !event.detail.isEmpty {
-                    Text(event.detail)
+                if !event.displayDetail.isEmpty {
+                    Text(event.displayDetail)
                         .font(.system(size: 10))
                         .foregroundStyle(AnchorPalette.faint)
                         .lineLimit(2)

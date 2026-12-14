@@ -71,9 +71,17 @@ for arg in "$@"; do
 done
 
 if [ "$INSTALL_APP" = 1 ]; then
+    # A running instance would keep the old binary and fight the new one over
+    # the mount; quit it first, then relaunch.
+    pkill -f "/Applications/$APP_NAME.app/Contents/MacOS/$APP_NAME" 2>/dev/null || true
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+        pgrep -f "/Applications/$APP_NAME.app/Contents/MacOS/$APP_NAME" >/dev/null || break
+        sleep 0.3
+    done
     rm -rf "/Applications/$APP_NAME.app"
     cp -R "$APP" "/Applications/$APP_NAME.app"
     codesign --force --sign - --identifier com.anchor.app "/Applications/$APP_NAME.app" >/dev/null 2>&1
+    open "/Applications/$APP_NAME.app"
     echo "✓ 已安装到 /Applications/$APP_NAME.app（未触碰已安装的 helper）"
 fi
 

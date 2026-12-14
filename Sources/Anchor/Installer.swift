@@ -2,6 +2,19 @@ import Foundation
 import AppKit
 import ServiceManagement
 
+enum LoginItemState {
+    case enabled, notRegistered, needsApproval, unknown
+
+    var key: String {
+        switch self {
+        case .enabled: return "login.state.enabled"
+        case .notRegistered: return "login.state.disabled"
+        case .needsApproval: return "login.state.approval"
+        case .unknown: return "login.state.unknown"
+        }
+    }
+}
+
 enum Installer {
     static let helperInstallPath = "/Library/PrivilegedHelperTools/anchord"
     static let plistPath = "/Library/LaunchDaemons/com.anchor.helper.plist"
@@ -34,9 +47,9 @@ enum Installer {
             try? FileManager.default.removeItem(at: tmp)
             DispatchQueue.main.async {
                 if let err {
-                    let msg = (err[NSAppleScript.errorMessage] as? String) ?? "授权失败"
+                    let msg = (err[NSAppleScript.errorMessage] as? String) ?? L.t("installer.authFailed")
                     let code = (err[NSAppleScript.errorNumber] as? Int) ?? 0
-                    done(false, code == -128 ? "已取消授权" : msg)
+                    done(false, code == -128 ? L.t("installer.cancelled") : msg)
                 } else {
                     done(true, result?.stringValue ?? "")
                 }
@@ -45,7 +58,7 @@ enum Installer {
     }
 
     static func installHelper(done: @escaping (Bool, String) -> Void) {
-        guard let src = bundledHelperURL?.path else { done(false, "应用包内缺少 anchord"); return }
+        guard let src = bundledHelperURL?.path else { done(false, L.t("installer.noHelper")); return }
         let script = """
         set -e
         mkdir -p /Library/PrivilegedHelperTools
@@ -75,7 +88,7 @@ enum Installer {
         echo INSTALL_OK
         """
         runPrivileged(script) { okFlag, msg in
-            done(okFlag && msg.contains("INSTALL_OK"), okFlag ? "后台服务已安装" : msg)
+            done(okFlag && msg.contains("INSTALL_OK"), okFlag ? L.t("installer.helperOk") : msg)
         }
     }
 
@@ -89,18 +102,25 @@ enum Installer {
         echo UNINSTALL_OK
         """
         runPrivileged(script) { okFlag, msg in
-            done(okFlag && msg.contains("UNINSTALL_OK"), okFlag ? "后台服务已移除" : msg)
+            done(okFlag && msg.contains("UNINSTALL_OK"), okFlag ? L.t("installer.helperRemoved") : msg)
         }
     }
 
     // MARK: - login item
 
-    static var loginItemEnabled: Bool {
+    static var loginItemState: LoginItemState {
         if #available(macOS 13.0, *) {
-            return SMAppService.mainApp.status == .enabled
+            switch SMAppService.mainApp.status {
+            case .enabled: return .enabled
+            case .requiresApproval: return .needsApproval
+            case .notRegistered: return .notRegistered
+            default: return .unknown
+            }
         }
-        return FileManager.default.fileExists(atPath: agentPlistPath)
+        return FileManager.default.fileExists(atPath: agentPlistPath) ? .enabled : .notRegistered
     }
+
+    static var loginItemEnabled: Bool { loginItemState == .enabled }
 
     static var agentPlistPath: String {
         NSHomeDirectory() + "/Library/LaunchAgents/com.anchor.app.plist"
@@ -110,10 +130,12 @@ enum Installer {
         if #available(macOS 13.0, *) {
             do {
                 if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
-                return nil
             } catch {
                 return on ? registerAgent() : unregisterAgent()
             }
+            // Registration can succeed and still sit in "requires approval".
+            if on, SMAppService.mainApp.status == .requiresApproval { return L.t("login.approvalNeeded") }
+            return nil
         }
         return on ? registerAgent() : unregisterAgent()
     }

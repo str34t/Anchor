@@ -76,7 +76,7 @@ func shell(_ launch: String, _ args: [String], timeout: TimeInterval = 20) -> (I
         p.terminate()
         _ = done.wait(timeout: .now() + 2)
         lock.lock(); let d = data; lock.unlock()
-        return (-1, "超时 \(Int(timeout))s " + (String(data: d, encoding: .utf8) ?? ""))
+        return (-1, L.t("sys.timeout", ["\(Int(timeout))"]) + (String(data: d, encoding: .utf8) ?? ""))
     }
     p.waitUntilExit()
     lock.lock(); let d = data; lock.unlock()
@@ -108,7 +108,7 @@ struct Volume: Identifiable, Equatable {
         guard let uuid = d["VolumeUUID"] as? String,
               let node = d["DeviceNode"] as? String else { return nil }
         self.uuid = uuid
-        self.name = (d["VolumeName"] as? String) ?? "未命名卷"
+        self.name = (d["VolumeName"] as? String) ?? L.t("vol.unnamed")
         self.deviceNode = node
         let ssd = (d["SolidState"] as? Bool) ?? false
         let container = d["APFSContainerReference"] as? String
@@ -116,8 +116,8 @@ struct Volume: Identifiable, Equatable {
         if media.isEmpty, let container, let cd = diskutilInfo(container) {
             media = ((cd["MediaName"] as? String) ?? "").trimmingCharacters(in: .whitespaces)
         }
-        self.mediaName = media.isEmpty ? (ssd ? "外置 SSD" : "外置硬盘") : media
-        self.busProtocol = (d["BusProtocol"] as? String) ?? "未知"
+        self.mediaName = media.isEmpty ? (ssd ? L.t("vol.ssd") : L.t("vol.hdd")) : media
+        self.busProtocol = (d["BusProtocol"] as? String) ?? L.t("vol.unknown")
         self.fileSystem = (d["FilesystemName"] as? String) ?? "APFS"
         self.totalBytes = (d["TotalSize"] as? Int64) ?? ((d["TotalSize"] as? NSNumber)?.int64Value ?? 0)
         self.isSSD = ssd

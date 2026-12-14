@@ -1,8 +1,8 @@
 import Foundation
 
 struct PanelSnapshot {
-    var volumeName = "未选择硬盘"
-    var mediaName = "在设置中选择一块外置硬盘"
+    var volumeName = ""
+    var mediaName = ""
     var busProtocol = "—"
     var fileSystem = "APFS"
     var totalBytes: Int64 = 0
@@ -41,6 +41,7 @@ struct PanelActions {
     var clearEvents: () -> Void = {}
     var dismissBanner: () -> Void = {}
     var retryRestore: () -> Void = {}
+    var toggleLang: () -> Void = {}
     var quit: () -> Void = {}
 }
 
@@ -67,6 +68,7 @@ struct SetupActions {
     var openFDA: () -> Void = {}
     var revealHelper: () -> Void = {}
     var setLoginItem: (Bool) -> Void = { _ in }
+    var toggleLang: () -> Void = {}
     var enable: () -> Void = {}
     var close: () -> Void = {}
     var uninstall: () -> Void = {}
@@ -81,6 +83,9 @@ extension AppState {
             s.busProtocol = v.busProtocol
             s.fileSystem = v.fileSystem
             s.totalBytes = v.totalBytes
+        } else {
+            s.volumeName = L.t("panel.volumeNone")
+            s.mediaName = L.t("panel.mediaNone")
         }
         if let m = mount {
             s.hasMount = true

@@ -44,14 +44,17 @@ struct SetupView: View {
                     .foregroundStyle(Color(hex: 0x06231F))
             }
             VStack(alignment: .leading, spacing: 3) {
-                Text("把外置 SSD 变成第二块内置盘")
+                Text(L.t("setup.title"))
                     .font(.system(size: 16, weight: .bold))
                     .foregroundStyle(AnchorPalette.text)
-                Text("原生机制 · 不改系统安全设置 · 全程可还原")
+                Text(L.t("setup.subtitle"))
                     .font(.system(size: 11))
                     .foregroundStyle(AnchorPalette.faint)
             }
             Spacer()
+            Button(action: a.toggleLang) { Text(L.lang.switchLabel) }
+                .buttonStyle(LangButtonStyle())
+                .help(L.t("panel.lang"))
             Button(action: a.close) { Image(systemName: "xmark") }
                 .buttonStyle(IconButtonStyle())
         }
@@ -64,15 +67,15 @@ struct SetupView: View {
         GlassCard(padding: 14, glow: AnchorPalette.accent2) {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(alignment: .top, spacing: 8) {
-                    stepTitle(1, "选择要内置化的硬盘", "只影响这一块卷，其他 U 盘照常使用")
-                    Button("重新扫描", action: a.rescan)
+                    stepTitle(1, L.t("setup.step1.title"), L.t("setup.step1.sub"))
+                    Button(L.t("setup.rescan"), action: a.rescan)
                         .buttonStyle(SecondaryButtonStyle(tint: AnchorPalette.muted, compact: true))
                         .disabled(s.scanning)
                 }
                 if s.scanning {
                     HStack(spacing: 8) {
                         ProgressView().controlSize(.small)
-                        Text("正在扫描外置硬盘…")
+                        Text(L.t("setup.scanning"))
                             .font(.system(size: 11.5))
                             .foregroundStyle(AnchorPalette.faint)
                         Spacer()
@@ -84,10 +87,10 @@ struct SetupView: View {
                             .font(.system(size: 16, weight: .semibold))
                             .foregroundStyle(AnchorPalette.warning)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("没有检测到外置硬盘")
+                            Text(L.t("setup.noDisk.title"))
                                 .font(.system(size: 12, weight: .semibold))
                                 .foregroundStyle(AnchorPalette.text)
-                            Text("请连接硬盘，并确认它已格式化为 APFS 或 HFS+")
+                            Text(L.t("setup.noDisk.sub"))
                                 .font(.system(size: 10))
                                 .foregroundStyle(AnchorPalette.faint)
                         }
@@ -144,7 +147,7 @@ struct SetupView: View {
     private var pathStep: some View {
         GlassCard(padding: 14) {
             VStack(alignment: .leading, spacing: 10) {
-                stepTitle(2, "常驻挂载位置", "脱离 /Volumes，像内置盘一样有一个固定入口")
+                stepTitle(2, L.t("setup.step2.title"), L.t("setup.step2.sub"))
                 HStack(spacing: 8) {
                     Image(systemName: "folder.fill")
                         .font(.system(size: 12, weight: .semibold))
@@ -155,7 +158,7 @@ struct SetupView: View {
                         .lineLimit(1)
                         .truncationMode(.middle)
                     Spacer(minLength: 6)
-                    Button("选择…", action: a.pickFolder)
+                    Button(L.t("setup.choose"), action: a.pickFolder)
                         .buttonStyle(SecondaryButtonStyle(compact: true))
                 }
                 .padding(.horizontal, 11).padding(.vertical, 10)
@@ -171,7 +174,7 @@ struct SetupView: View {
                     }
                     Spacer()
                 }
-                Text("提示：启用后可把该文件夹拖到访达侧边栏，作为长期入口。")
+                Text(L.t("setup.preset.hint"))
                     .font(.system(size: 10))
                     .foregroundStyle(AnchorPalette.faint)
             }
@@ -181,30 +184,32 @@ struct SetupView: View {
     private var privacyStep: some View {
         GlassCard(padding: 14, glow: s.helperFDA ? AnchorPalette.success : AnchorPalette.warning) {
             VStack(alignment: .leading, spacing: 11) {
-                stepTitle(3, "隐藏桌面与访达图标", "可选。需要一次系统授权，之后长期免打扰")
+                stepTitle(3, L.t("setup.step3.title"), L.t("setup.step3.sub"))
 
-                Text("macOS 27 要求修改挂载配置的进程自身持有「完全磁盘访问权限」。安装一个极小的后台服务并授权一次，这块卷就会彻底不出现在桌面和访达里。")
+                Text(L.t("setup.step3.body"))
                     .font(.system(size: 10.5))
                     .foregroundStyle(AnchorPalette.muted)
                     .fixedSize(horizontal: false, vertical: true)
 
                 subStep(done: s.helperInstalled,
-                        title: "安装后台服务",
-                        detail: s.helperInstalled ? "com.anchor.helper 已就位"
-                                                  : "约 110 KB，仅按需运行，空闲自动退出") {
-                    Button(s.installing ? "安装中…" : (s.helperInstalled ? "重新安装" : "安装"), action: a.install)
+                        title: L.t("setup.install.title"),
+                        detail: s.helperInstalled ? L.t("setup.install.done")
+                                                  : L.t("setup.install.todo")) {
+                    Button(s.installing ? L.t("setup.install.btnBusy")
+                                        : (s.helperInstalled ? L.t("setup.install.btnAgain")
+                                                             : L.t("setup.install.btn")), action: a.install)
                         .buttonStyle(SecondaryButtonStyle(tint: AnchorPalette.accent, compact: true))
                         .disabled(s.installing)
                 }
 
                 subStep(done: s.helperFDA,
-                        title: "授予完全磁盘访问权限",
-                        detail: s.helperFDA ? "已授权，可写入常驻挂载规则"
-                                            : "在系统设置中把 anchord 加入列表并打开开关") {
+                        title: L.t("setup.fda.title"),
+                        detail: s.helperFDA ? L.t("setup.fda.done")
+                                            : L.t("setup.fda.todo")) {
                     HStack(spacing: 6) {
-                        Button("打开设置", action: a.openFDA)
+                        Button(L.t("setup.fda.open"), action: a.openFDA)
                             .buttonStyle(SecondaryButtonStyle(tint: AnchorPalette.accent2, compact: true))
-                        Button("显示文件", action: a.revealHelper)
+                        Button(L.t("setup.fda.reveal"), action: a.revealHelper)
                             .buttonStyle(SecondaryButtonStyle(tint: AnchorPalette.muted, compact: true))
                             .disabled(!s.helperInstalled)
                     }
@@ -220,7 +225,7 @@ struct SetupView: View {
                     Image(systemName: "checkmark.shield.fill")
                         .font(.system(size: 10))
                         .foregroundStyle(AnchorPalette.success)
-                    Text("不关闭 SIP、不安装驱动、不合并卷；卸载即完全还原。")
+                    Text(L.t("setup.safety"))
                         .font(.system(size: 10))
                         .foregroundStyle(AnchorPalette.faint)
                 }
@@ -256,8 +261,8 @@ struct SetupView: View {
     private var startupRow: some View {
         GlassCard(padding: 10) {
             ToggleRow(symbol: "sunrise.fill", tint: AnchorPalette.info,
-                      title: "登录时自动启动 Anchor",
-                      subtitle: "保护与自动恢复需要在登录后运行",
+                      title: L.t("setup.login.title"),
+                      subtitle: L.t("setup.login.sub"),
                       isOn: s.loginItem, set: a.setLoginItem)
         }
     }
@@ -269,22 +274,22 @@ struct SetupView: View {
                     HStack(spacing: 6) {
                         Image(systemName: s.didSetup ? "checkmark" : "anchor")
                             .font(.system(size: 11, weight: .bold))
-                        Text(s.didSetup ? "保存并应用" : "启用内置化")
+                        Text(s.didSetup ? L.t("setup.save") : L.t("setup.enable"))
                     }
                 }
                 .buttonStyle(PrimaryButtonStyle())
                 .disabled(s.selectedUUID.isEmpty || s.working)
 
-                Button("完成", action: a.close)
+                Button(L.t("setup.done"), action: a.close)
                     .buttonStyle(SecondaryButtonStyle(compact: true))
             }
             HStack {
-                Button("完全卸载并还原…", action: a.uninstall)
+                Button(L.t("setup.uninstall"), action: a.uninstall)
                     .buttonStyle(.plain)
                     .font(.system(size: 10.5, weight: .medium))
                     .foregroundStyle(AnchorPalette.faint)
                 Spacer()
-                Text(s.helperFDA ? "隐藏能力已就绪" : "未授权时其余功能照常工作")
+                Text(s.helperFDA ? L.t("setup.footerReady") : L.t("setup.footerNotReady"))
                     .font(.system(size: 10))
                     .foregroundStyle(s.helperFDA ? AnchorPalette.success : AnchorPalette.faint)
             }

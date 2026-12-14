@@ -4,6 +4,16 @@ import SwiftUI
 /// Offscreen renderer: inspects the real SwiftUI output without screen recording.
 @MainActor
 enum Preview {
+    /// Must be raised before `AppState` is constructed: until it is, the app
+    /// registers Disk Arbitration vetoes and can reconcile the live mount.
+    private(set) static var active = false
+
+    static var isRequested: Bool {
+        CommandLine.arguments.contains("--render-preview")
+    }
+
+    static func begin() { active = true }
+
     static func runIfRequested(_ delegate: AppDelegate) {
         guard let i = CommandLine.arguments.firstIndex(of: "--render-preview"),
               CommandLine.arguments.count > i + 1 else { return }
@@ -12,42 +22,39 @@ enum Preview {
 
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) {
             let s = delegate.state
-            s.enterPreviewMode()
-            if s.config.uuid.isEmpty, let first = Volume.externalCandidates().first {
-                s.select(uuid: first.uuid)
-            }
-            s.candidates = Volume.externalCandidates()
-            s.refresh()
+            let disks = Volume.externalCandidates()
+            if s.config.uuid.isEmpty, let first = disks.first { s.select(uuid: first.uuid) }
+            s.candidates = disks
             s.events.previewSeed([
-                AnchorEvent(kind: .mount, title: "已按内置盘方式挂载", detail: "~/Data · 桌面与访达已隐藏"),
-                AnchorEvent(kind: .blocked, title: "拦截了一次推出请求", detail: "常驻保护生效中"),
-                AnchorEvent(kind: .recover, title: "整理挂载状态", detail: "/Volumes/ExtSSD → ~/Data"),
-                AnchorEvent(kind: .shield, title: "内置化已启用", detail: "ExtSSD"),
-                AnchorEvent(kind: .info, title: "系统已唤醒", detail: "检查挂载状态")
+                AnchorEvent(.mount, "ev.anchored", "ev.anchored.detail", ["~/Storage"]),
+                AnchorEvent(.blocked, "ev.guard.blocked", "ev.guard.blocked.detail", ["verb.eject"]),
+                AnchorEvent(.recover, "ev.tidy", "ev.tidy.detail", ["/Volumes/ExtSSD", "~/Storage"]),
+                AnchorEvent(.shield, "ev.enabled", detail: "ExtSSD"),
+                AnchorEvent(.info, "ev.wake", "ev.wake.detail")
             ])
+            s.probe { renderAll(s, dir) }
+        }
+    }
 
+    private static func renderAll(_ s: AppState, _ dir: String) {
+        for lang in AnchorLang.allCases {
+            L.preview(lang)
             s.previewConfigure(didSetup: true, hide: true, helperReady: true, forceNobrowse: true)
             var snap = s.panelSnapshot
             snap.ringFraction = snap.hasMount && snap.totalBytes > 0
                 ? Double(snap.availBytes) / Double(snap.totalBytes) : 0
             render(PanelView(s: snap, a: PanelActions()),
-                   CGSize(width: 380, height: 730), dir + "/panel-anchored.png")
+                   CGSize(width: 380, height: 730), "\(dir)/panel-\(lang.rawValue).png")
             render(SetupView(s: s.setupSnapshot, a: SetupActions()),
-                   CGSize(width: 540, height: 800), dir + "/setup.png")
+                   CGSize(width: 540, height: 800), "\(dir)/setup-\(lang.rawValue).png")
 
             s.previewConfigure(didSetup: true, hide: true, helperReady: false, forceNobrowse: false)
             var snap2 = s.panelSnapshot
             snap2.ringFraction = snap.ringFraction
             render(PanelView(s: snap2, a: PanelActions()),
-                   CGSize(width: 380, height: 730), dir + "/panel-needs-auth.png")
-
-            s.previewConfigure(didSetup: false, hide: true, helperReady: false, forceNobrowse: false)
-            var snap3 = s.panelSnapshot
-            snap3.ringFraction = snap.ringFraction
-            render(PanelView(s: snap3, a: PanelActions()),
-                   CGSize(width: 380, height: 730), dir + "/panel-fresh.png")
-            exit(0)
+                   CGSize(width: 380, height: 730), "\(dir)/panel-needs-auth-\(lang.rawValue).png")
         }
+        exit(0)
     }
 
     static func render<V: View>(_ view: V, _ size: CGSize, _ path: String) {

@@ -29,12 +29,58 @@ enum EventKind: String, Codable {
     }
 }
 
+/// Events store localization keys, not sentences, so switching language also
+/// re-renders history. `title`/`detail` keep raw text for command output and
+/// for events written before keys existed.
 struct AnchorEvent: Identifiable, Codable {
     var id = UUID()
     var date = Date()
     var kind: EventKind
-    var title: String
+    var titleKey: String?
+    var detailKey: String?
+    var args: [String]?
+    var title: String = ""
     var detail: String = ""
+
+    init(_ kind: EventKind, _ titleKey: String, _ detailKey: String? = nil,
+         _ args: [String] = [], detail: String = "") {
+        self.kind = kind
+        self.titleKey = titleKey
+        self.detailKey = detailKey
+        self.args = args.isEmpty ? nil : args
+        self.detail = detail
+    }
+
+    var displayTitle: String { titleKey.map { L.t($0, args ?? []) } ?? title }
+    var displayDetail: String { detailKey.map { L.t($0, args ?? []) } ?? detail }
+
+    enum CodingKeys: String, CodingKey {
+        case id, date, kind, title, detail, titleKey, detailKey, args
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = (try? c.decode(UUID.self, forKey: .id)) ?? UUID()
+        date = (try? c.decode(Date.self, forKey: .date)) ?? Date()
+        kind = (try? c.decode(EventKind.self, forKey: .kind)) ?? .info
+        title = (try? c.decode(String.self, forKey: .title)) ?? ""
+        detail = (try? c.decode(String.self, forKey: .detail)) ?? ""
+        titleKey = try? c.decode(String.self, forKey: .titleKey)
+        detailKey = try? c.decode(String.self, forKey: .detailKey)
+        args = try? c.decode([String].self, forKey: .args)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(date, forKey: .date)
+        try c.encode(kind, forKey: .kind)
+        try c.encode(title, forKey: .title)
+        try c.encode(detail, forKey: .detail)
+        try c.encodeIfPresent(titleKey, forKey: .titleKey)
+        try c.encodeIfPresent(detailKey, forKey: .detailKey)
+        try c.encodeIfPresent(args, forKey: .args)
+    }
 }
 
 final class EventStore: ObservableObject {
@@ -54,8 +100,9 @@ final class EventStore: ObservableObject {
         }
     }
 
-    func add(_ kind: EventKind, _ title: String, _ detail: String = "") {
-        let e = AnchorEvent(kind: kind, title: title, detail: detail)
+    func add(_ kind: EventKind, _ titleKey: String, _ detailKey: String? = nil,
+             _ args: [String] = [], detail: String = "") {
+        let e = AnchorEvent(kind, titleKey, detailKey, args, detail: detail)
         DispatchQueue.main.async {
             self.items.insert(e, at: 0)
             if self.items.count > self.cap { self.items.removeLast(self.items.count - self.cap) }

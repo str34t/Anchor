@@ -17,12 +17,12 @@ enum AnchorHealth {
 
     var label: String {
         switch self {
-        case .unconfigured: return "待配置"
-        case .offline: return "硬盘离线"
-        case .anchored: return "已内置化"
-        case .visible: return "仍在访达中可见"
-        case .misplaced: return "挂载位置待整理"
-        case .busy: return "正在处理"
+        case .unconfigured: return L.t("health.unconfigured")
+        case .offline: return L.t("health.offline")
+        case .anchored: return L.t("health.anchored")
+        case .visible: return L.t("health.visible")
+        case .misplaced: return L.t("health.misplaced")
+        case .busy: return L.t("health.busy")
         }
     }
 }
@@ -58,42 +58,40 @@ final class AppState: ObservableObject {
     private var wakeObserver: NSObjectProtocol?
     private var allowanceTimer: Timer?
     @Published private(set) var allowanceRemaining = 0
+    private var probing = false
+    private var probeWaiters: [() -> Void] = []
 
     init() {
         if let d = UserDefaults.standard.data(forKey: defaultsKey),
            let c = try? JSONDecoder().decode(AnchorConfig.self, from: d) {
             config = c
         }
-        guard_.onEvent = { [weak self] kind, title, detail in
-            self?.events.add(kind, title, detail)
+        if Preview.active {
+            previewMode = true
+            events.persistEnabled = false
+            return
+        }
+        guard_.onEvent = { [weak self] kind, titleKey, detailKey, args in
+            self?.events.add(kind, titleKey, detailKey, args)
         }
         guard_.onChange = { [weak self] reason in
             Task { @MainActor in
                 guard let self else { return }
                 if reason == "设备出现" { self.userRemoved = false; self.lastHideAttempt = nil }
                 if self.config.autoRecover { self.reconcile(reason: reason) }
-                else { self.refresh() }
+                else { self.probe() }
             }
         }
         guard_.start()
-        // First probe off the main thread: a wedged device must not hang launch.
-        let uuid = config.uuid
-        DispatchQueue.global().async { [weak self] in
-            let v = uuid.isEmpty ? nil : Volume.byUUID(uuid)
-            DispatchQueue.main.async {
-                guard let self else { return }
-                self.volume = v
-                self.refresh(reprobe: false)
-            }
-        }
+        probe()
         refreshHelper()
         loginItem = Installer.loginItemEnabled
+        events.add(.info, "ev.launch", "ev.launch.detail", [Installer.loginItemState.key])
 
         watchdog = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 guard let self, !self.working, !self.userRemoved, !self.restorePending,
                       self.config.didSetup else { return }
-                // getfsstat only: no disk I/O, no directory walking.
                 self.reconcile(reason: "常驻巡检")
             }
         }
@@ -101,7 +99,7 @@ final class AppState: ObservableObject {
             forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
         ) { [weak self] _ in
             Task { @MainActor in
-                self?.events.add(.info, "系统已唤醒", "检查挂载状态")
+                self?.events.add(.info, "ev.wake", "ev.wake.detail")
                 self?.reconcile(reason: "唤醒")
             }
         }
@@ -135,17 +133,42 @@ final class AppState: ObservableObject {
         }
     }
 
+    func setLang(_ l: AnchorLang) {
+        L.set(l)
+        objectWillChange.send()
+    }
+
     // MARK: - refresh
 
-    func refresh(reprobe: Bool = true) {
+    /// Cheap and safe on the main thread: only getfsstat, no disk I/O.
+    func refresh() {
         if config.uuid.isEmpty { volume = nil }
-        if reprobe, !previewMode, !config.uuid.isEmpty {
-            volume = Volume.byUUID(config.uuid)
-        }
         mount = volume.flatMap { mountFor(device: $0.deviceNode) }
         guard_.configure(uuid: config.uuid, node: volume?.deviceNode ?? "",
                          wholes: volume?.wholeDisks ?? [], protect: config.protect && config.didSetup)
         allowanceRemaining = guard_.allowWindowRemaining
+    }
+
+    /// `diskutil info` can block for seconds on a wedged device, so it never runs
+    /// on the main thread. Callers continue through the waiter queue once the
+    /// volume is known; concurrent probes share one flight.
+    func probe(_ then: (() -> Void)? = nil) {
+        if let then { probeWaiters.append(then) }
+        guard !probing else { return }
+        probing = true
+        let uuid = config.uuid
+        DispatchQueue.global().async { [weak self] in
+            let v = uuid.isEmpty ? nil : Volume.byUUID(uuid)
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.probing = false
+                self.volume = v
+                self.refresh()
+                let waiters = self.probeWaiters
+                self.probeWaiters = []
+                waiters.forEach { $0() }
+            }
+        }
     }
 
     func refreshHelper() {
@@ -184,59 +207,63 @@ final class AppState: ObservableObject {
     func select(uuid: String) {
         config.uuid = uuid
         persist()
-        refresh()
-        events.add(.info, "已选择目标硬盘", volume?.name ?? uuid)
+        probe { [weak self] in
+            guard let self else { return }
+            self.events.add(.info, "ev.select", detail: self.volume?.name ?? uuid)
+        }
     }
 
     func setProtect(_ on: Bool) {
         config.protect = on
         persist(); refresh()
-        events.add(on ? .shield : .warn, on ? "已开启防误推出" : "已关闭防误推出",
-                   on ? "访达与快捷键的弹出请求将被拦截" : "现在可以正常推出硬盘")
+        events.add(on ? .shield : .warn, on ? "ev.protect.on" : "ev.protect.off",
+                   on ? "ev.protect.on.detail" : "ev.protect.off.detail")
         if !on { guard_.revokeAllowance() }
     }
 
     func setAutoMount(_ on: Bool) {
         config.autoMount = on; persist()
-        events.add(.info, on ? "已开启自动挂载" : "已关闭自动挂载")
+        events.add(.info, on ? "ev.autoMount.on" : "ev.autoMount.off")
         if on { reconcile(reason: "开启自动挂载", force: true) }
     }
 
     func setAutoRecover(_ on: Bool) {
         config.autoRecover = on; persist()
-        events.add(.info, on ? "已开启异常自动恢复" : "已关闭异常自动恢复")
+        events.add(.info, on ? "ev.autoRecover.on" : "ev.autoRecover.off")
     }
 
     func setHide(_ on: Bool) {
         config.hide = on; persist()
         lastHideAttempt = nil
-        events.add(.info, on ? "请求隐藏桌面与访达图标" : "恢复访达中可见")
+        events.add(.info, on ? "ev.hide.on" : "ev.hide.off")
         applyFstabThenReconcile()
     }
 
     func setMountPoint(_ path: String) {
         guard !path.isEmpty, path != config.mountPoint else { return }
         config.mountPoint = path; persist()
-        events.add(.info, "挂载位置已更改", shortPath(path))
+        events.add(.info, "ev.mountPoint", detail: shortPath(path))
         applyFstabThenReconcile(force: true)
     }
 
     func setLoginItem(_ on: Bool) {
         if let err = Installer.setLoginItem(on) {
-            banner = "开机启动设置失败：\(err)"
+            banner = L.t("banner.loginFail", [err])
+            events.add(.fail, "ev.login.fail", detail: err)
+        } else {
+            events.add(.info, on ? "ev.login.on" : "ev.login.off")
         }
         loginItem = Installer.loginItemEnabled
-        events.add(.info, on ? "已加入登录启动" : "已取消登录启动")
     }
 
     // MARK: - fstab
 
     private func applyFstabThenReconcile(force: Bool = false) {
-        guard config.didSetup, !config.uuid.isEmpty, !restorePending else { return }
+        guard !previewMode, config.didSetup, !config.uuid.isEmpty, !restorePending else { return }
         guard helperReady else {
             if config.hide {
-                banner = "隐藏图标需要后台服务与完全磁盘访问权限"
-                events.add(.warn, "隐藏未生效", "后台服务未安装或未获授权")
+                banner = L.t("banner.hideNeedsHelper")
+                events.add(.warn, "ev.hideNotEffective", "ev.hideNotEffective.detail")
             }
             reconcile(reason: "配置变更", force: force)
             return
@@ -247,11 +274,12 @@ final class AppState: ObservableObject {
             guard let self else { return }
             self.working = false
             if (r["ok"] as? Bool) == true {
-                self.events.add(.mount, "常驻挂载规则已写入", "\(shortPath(self.config.mountPoint)) · nobrowse=\(self.config.hide)")
+                self.events.add(.mount, "ev.fstab.ok", "ev.fstab.detail",
+                                [shortPath(self.config.mountPoint), "\(self.config.hide)"])
                 self.banner = nil
             } else {
-                self.banner = (r["error"] as? String) ?? "写入挂载规则失败"
-                self.events.add(.fail, "写入挂载规则失败", self.banner ?? "")
+                self.banner = (r["error"] as? String) ?? L.t("banner.fstabFail")
+                self.events.add(.fail, "ev.fstab.fail", detail: self.banner ?? "")
             }
             self.reconcile(reason: "配置变更", force: true)
         }
@@ -266,6 +294,12 @@ final class AppState: ObservableObject {
         // During an explicit allowance window the user may be unplugging the drive;
         // auto-recovery must not fight them. Manual actions pass force.
         if guard_.allowWindowActive && !force { refresh(); return }
+        probe { [weak self] in self?.reconcileNow(reason: reason) }
+    }
+
+    private func reconcileNow(reason: String) {
+        // The probe is asynchronous: re-check everything that may have moved.
+        guard !previewMode, !restorePending, config.didSetup, !config.uuid.isEmpty, !working else { return }
         refresh()
         guard let vol = volume else { return }
 
@@ -277,17 +311,17 @@ final class AppState: ObservableObject {
                 // here would churn the disk forever without changing anything.
                 let key = "\(vol.uuid)|\(desired)"
                 guard helperReady, lastHideAttempt != key else {
-                    banner = helperReady ? nil : "已挂载，但隐藏图标需要授权后台服务"
+                    banner = helperReady ? nil : L.t("banner.hideNeedsGrant")
                     return
                 }
                 lastHideAttempt = key
                 working = true
-                events.add(.recover, "正在隐藏桌面与访达图标", shortPath(desired))
+                events.add(.recover, "ev.hiding", detail: shortPath(desired))
                 privilegedRemount(vol, to: desired)
                 return
             }
             working = true
-            events.add(.recover, "整理挂载状态", "\(shortPath(m.path)) → \(shortPath(desired))")
+            events.add(.recover, "ev.tidy", "ev.tidy.detail", [shortPath(m.path), shortPath(desired)])
             unmountThenMount(vol, from: m.path, to: desired)
         } else {
             working = true
@@ -303,7 +337,7 @@ final class AppState: ObservableObject {
                 self.guard_.endSelfOperation()
                 if code != 0 {
                     self.working = false
-                    self.events.add(.warn, "暂时无法整理挂载", out.trimmingCharacters(in: .whitespacesAndNewlines))
+                    self.events.add(.warn, "ev.tidy.fail", detail: out.trimmingCharacters(in: .whitespacesAndNewlines))
                     self.refresh()
                     return
                 }
@@ -320,9 +354,11 @@ final class AppState: ObservableObject {
                 self.refresh()
                 let needHidden = self.config.hide
                 if code != 0 {
-                    self.events.add(.warn, "自动挂载未成功", out.trimmingCharacters(in: .whitespacesAndNewlines))
+                    self.events.add(.warn, "ev.autoMount.fail", detail: out.trimmingCharacters(in: .whitespacesAndNewlines))
                 } else if let m = self.mount {
-                    self.events.add(.mount, "已挂载到常驻位置", "\(shortPath(to))\(m.nobrowse ? " · 已隐藏" : "")")
+                    self.events.add(.mount, "ev.mounted",
+                                    m.nobrowse ? "ev.mounted.detail" : "ev.mounted.detailPlain",
+                                    [shortPath(to)])
                     if !needHidden || m.nobrowse {
                         self.working = false
                         self.banner = nil
@@ -336,12 +372,12 @@ final class AppState: ObservableObject {
                         self.privilegedRemount(vol, to: to)
                     } else {
                         self.working = false
-                        self.banner = "已挂载，但隐藏图标需要授权后台服务"
+                        self.banner = L.t("banner.hideNeedsGrant")
                     }
                 } else {
                     self.working = false
                     if needHidden && self.mount != nil {
-                        self.banner = "已挂载，但隐藏图标需要授权后台服务"
+                        self.banner = L.t("banner.hideNeedsGrant")
                     }
                 }
             }
@@ -357,11 +393,12 @@ final class AppState: ObservableObject {
                 self.working = false
                 self.refresh()
                 if (r["ok"] as? Bool) == true {
-                    self.events.add(.mount, "已按内置盘方式挂载", "\(shortPath(to)) · 桌面与访达已隐藏")
+                    self.events.add(.mount, "ev.anchored", "ev.anchored.detail", [shortPath(to)])
                     self.banner = nil
                 } else {
-                    self.events.add(.fail, "隐藏挂载失败", (r["error"] as? String) ?? "")
-                    self.banner = (r["error"] as? String)
+                    let err = (r["error"] as? String) ?? ""
+                    self.events.add(.fail, "ev.hideMount.fail", detail: err)
+                    self.banner = err.isEmpty ? nil : err
                 }
             }
         }
@@ -370,20 +407,25 @@ final class AppState: ObservableObject {
     // MARK: - user actions
 
     func enableAnchoring() {
-        guard !config.uuid.isEmpty else { banner = "请先选择一块硬盘"; return }
+        guard !config.uuid.isEmpty else { banner = L.t("banner.pickDisk"); return }
         restorePending = false
         config.didSetup = true
         persist()
-        if Installer.loginItemEnabled == false { _ = Installer.setLoginItem(true) }
+        if !Installer.loginItemEnabled {
+            if let err = Installer.setLoginItem(true) {
+                banner = L.t("banner.loginFail", [err])
+                events.add(.fail, "ev.login.fail", detail: err)
+            }
+        }
         loginItem = Installer.loginItemEnabled
-        events.add(.shield, "内置化已启用", volume?.name ?? "")
+        events.add(.shield, "ev.enabled", detail: volume?.name ?? "")
         applyFstabThenReconcile(force: true)
     }
 
     func allowEject() {
         guard_.allowEject(seconds: 120)
         allowanceRemaining = guard_.allowWindowRemaining
-        events.add(.info, "已临时放行弹出", "120 秒内可正常推出")
+        events.add(.info, "ev.allowEject", "ev.allowEject.detail")
         allowanceTimer?.invalidate()
         allowanceTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] t in
             Task { @MainActor in
@@ -399,7 +441,7 @@ final class AppState: ObservableObject {
         allowanceTimer?.invalidate()
         allowanceTimer = nil
         allowanceRemaining = 0
-        events.add(.shield, "已恢复防误推出保护")
+        events.add(.shield, "ev.revoke")
         refresh()
     }
 
@@ -419,12 +461,13 @@ final class AppState: ObservableObject {
                 self.working = false
                 self.refresh()
                 if c2 == 0 {
-                    self.events.add(.unmount, "已安全移除", "重新连接后会自动恢复")
-                    self.banner = "硬盘已安全移除，重新连接后自动恢复"
+                    self.events.add(.unmount, "ev.safeRemoved", "ev.safeRemoved.detail")
+                    self.banner = L.t("banner.safeRemoved")
                 } else {
                     self.userRemoved = false
-                    self.events.add(.fail, "安全移除失败", (c1 == 0 ? o2 : o1).trimmingCharacters(in: .whitespacesAndNewlines))
-                    self.banner = "移除失败，可能有程序正在使用该硬盘"
+                    self.events.add(.fail, "ev.safeRemove.fail",
+                                    detail: (c1 == 0 ? o2 : o1).trimmingCharacters(in: .whitespacesAndNewlines))
+                    self.banner = L.t("banner.safeRemoveFail")
                 }
             }
         }
@@ -462,7 +505,8 @@ final class AppState: ObservableObject {
             self.working = false
             self.installingHelper = false
             if !okFlag { self.installMessage = msg }
-            self.events.add(okFlag ? .info : .fail, okFlag ? "后台服务已安装" : "后台服务安装失败", msg)
+            self.events.add(okFlag ? .info : .fail, okFlag ? "ev.helper.ok" : "ev.helper.fail",
+                            detail: okFlag ? "" : msg)
             self.refreshHelper()
             done(okFlag, msg)
         }
@@ -478,7 +522,7 @@ final class AppState: ObservableObject {
         // A failed restore keeps uuid/mountPoint so 「重试还原」 can finish later.
         let failRestore: (String) -> Void = { detail in
             self.restorePending = true
-            self.events.add(.warn, "还原挂载未完成", detail)
+            self.events.add(.warn, "ev.restore.fail", detail: detail)
             self.refresh()
             self.banner = self.restoreMessage
             finish(false, detail)
@@ -491,11 +535,11 @@ final class AppState: ObservableObject {
             self.restorePending = false
             self.banner = nil
             self.refresh()
-            self.events.add(.info, "Anchor 已还原", "硬盘恢复系统默认挂载方式")
-            finish(true, "已还原")
+            self.events.add(.info, "ev.uninstalled", "ev.uninstalled.detail")
+            finish(true, L.t("ev.uninstalled"))
         }
         guard let vol = volume else {
-            failRestore("硬盘离线：无法读取卷名与设备节点")
+            failRestore(L.t("restore.msg.unmounted"))
             return
         }
         let node = vol.deviceNode
@@ -546,10 +590,13 @@ final class AppState: ObservableObject {
                 HelperClient.shared.mount(device: node, path: target, nobrowse: false) { r in
                     self.refresh()
                     if (r["ok"] as? Bool) == true, verified() {
-                        self.events.add(.mount, "已还原到系统默认位置", target)
+                        self.events.add(.mount, "ev.restored", detail: target)
                         next()
                     } else {
-                        failRestore("helper mount_apfs -o rw → \(trim((r["error"] as? String) ?? "ok"))；当前 \(self.mount?.path ?? "未挂载") nobrowse=\(self.mount?.nobrowse ?? false)")
+                        failRestore("helper mount_apfs -o rw → \(trim((r["error"] as? String) ?? "ok"))；"
+                                    + L.t("restore.trace.current",
+                                          [self.mount?.path ?? L.t("restore.trace.unmounted"),
+                                           "\(self.mount?.nobrowse ?? false)"]))
                     }
                 }
             } else {
@@ -561,10 +608,13 @@ final class AppState: ObservableObject {
                 Installer.runPrivileged(script) { okFlag, msg in
                     self.refresh()
                     if okFlag, msg.contains("MOUNT_CODE=0"), verified() {
-                        self.events.add(.mount, "已还原到系统默认位置", target)
+                        self.events.add(.mount, "ev.restored", detail: target)
                         next()
                     } else {
-                        failRestore("diskutil mount -mountPoint → \(trim(msg))；当前 \(self.mount?.path ?? "未挂载") nobrowse=\(self.mount?.nobrowse ?? false)")
+                        failRestore("diskutil mount -mountPoint → \(trim(msg))；"
+                                    + L.t("restore.trace.current",
+                                          [self.mount?.path ?? L.t("restore.trace.unmounted"),
+                                           "\(self.mount?.nobrowse ?? false)"]))
                     }
                 }
             }
@@ -574,7 +624,7 @@ final class AppState: ObservableObject {
             HelperClient.shared.applyFstab(uuid: self.config.uuid, mountPoint: self.config.mountPoint,
                                            hide: false, enabled: false) { r in
                 if (r["ok"] as? Bool) != true {
-                    self.events.add(.warn, "清除开机挂载规则失败", (r["error"] as? String) ?? "")
+                    self.events.add(.warn, "ev.fstabDrop.fail", detail: (r["error"] as? String) ?? "")
                 }
                 next()
             }
@@ -585,8 +635,8 @@ final class AppState: ObservableObject {
                     // Cancelled authorization: keep the config; reconcile and the fstab
                     // self-heal roll the volume back to its anchored state.
                     self.working = false
-                    self.banner = "卸载后台服务失败：\(msg)"
-                    self.events.add(.fail, "卸载未完成", msg)
+                    self.banner = L.t("banner.uninstallHelperFail", [msg])
+                    self.events.add(.fail, "ev.uninstall.fail", detail: msg)
                     self.refreshHelper()
                     finish(false, msg)
                     return
@@ -613,8 +663,8 @@ final class AppState: ObservableObject {
     }
 
     var restoreMessage: String {
-        guard let m = mount else { return "硬盘已卸载：重新连接或点此挂载" }
-        return "还原未完成：硬盘仍在 \(shortPath(m.path))，点此重试"
+        guard let m = mount else { return L.t("restore.msg.unmounted") }
+        return L.t("restore.msg.still", [shortPath(m.path)])
     }
 }
 // MARK: - offscreen preview support
@@ -628,7 +678,6 @@ extension AppState {
         watchdog?.invalidate()
         watchdog = nil
     }
-
     func previewConfigure(didSetup: Bool, hide: Bool, helperReady: Bool, forceNobrowse: Bool) {
         config.didSetup = didSetup
         config.hide = hide
@@ -642,7 +691,7 @@ extension AppState {
         helperInstalled = helperReady
         helperFDA = helperReady
         loginItem = true
-        banner = helperReady ? nil : "隐藏图标需要后台服务与完全磁盘访问权限"
+        banner = helperReady ? nil : L.t("banner.hideNeedsHelper")
         objectWillChange.send()
     }
 }

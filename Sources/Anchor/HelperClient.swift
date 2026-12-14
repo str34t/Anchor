@@ -24,15 +24,15 @@ final class HelperClient {
             conn.invalidate()
             DispatchQueue.main.async { done(r) }
         }
-        conn.invalidationHandler = { finish(["ok": false, "error": "后台服务未运行"]) }
-        conn.interruptionHandler = { finish(["ok": false, "error": "后台服务连接中断"]) }
+        conn.invalidationHandler = { finish(["ok": false, "error": L.t("helper.notRunning")]) }
+        conn.interruptionHandler = { finish(["ok": false, "error": L.t("helper.interrupted")]) }
         conn.resume()
         let proxy = conn.remoteObjectProxyWithErrorHandler { err in
             finish(["ok": false, "error": err.localizedDescription])
         } as! AnchorHelperProtocol
         body(proxy) { finish(anchorParse($0)) }
         DispatchQueue.global().asyncAfter(deadline: .now() + timeout) {
-            finish(["ok": false, "error": "后台服务响应超时"])
+            finish(["ok": false, "error": L.t("helper.timedOut")])
         }
     }
 

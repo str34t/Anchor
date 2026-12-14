@@ -15,7 +15,7 @@ final class DiskGuard {
     private var _allowUntil: Date?
     private var _selfBusy = false
 
-    var onEvent: (EventKind, String, String) -> Void = { _, _, _ in }
+    var onEvent: (EventKind, String, String?, [String]) -> Void = { _, _, _, _ in }
     /// Fired (debounced) whenever the kernel's view of the disk changes.
     var onChange: (String) -> Void = { _ in }
 
@@ -69,12 +69,12 @@ final class DiskGuard {
 
             DARegisterDiskEjectApprovalCallback(s, nil, { disk, ctx in
                 guard let ctx else { return nil }
-                return Unmanaged<DiskGuard>.fromOpaque(ctx).takeUnretainedValue().decide(disk, verb: "推出")
+                return Unmanaged<DiskGuard>.fromOpaque(ctx).takeUnretainedValue().decide(disk, verb: "verb.eject")
             }, ctx)
 
             DARegisterDiskUnmountApprovalCallback(s, nil, { disk, ctx in
                 guard let ctx else { return nil }
-                return Unmanaged<DiskGuard>.fromOpaque(ctx).takeUnretainedValue().decide(disk, verb: "卸载")
+                return Unmanaged<DiskGuard>.fromOpaque(ctx).takeUnretainedValue().decide(disk, verb: "verb.unmount")
             }, ctx)
 
             DARegisterDiskAppearedCallback(s, nil, { _, ctx in
@@ -94,11 +94,13 @@ final class DiskGuard {
         }
     }
 
+    /// Teardown must never block the caller's thread: the session queue can be
+    /// inside a Disk Arbitration callback that is waiting on us.
     func stop() {
-        queue.sync {
-            guard let s = session else { return }
+        queue.async { [weak self] in
+            guard let self, let s = self.session else { return }
             DASessionSetDispatchQueue(s, nil)
-            session = nil
+            self.session = nil
         }
     }
 
@@ -132,12 +134,12 @@ final class DiskGuard {
         let s = snapshot()
         if s.busy { return nil }
         if s.allow {
-            onEvent(.info, "已放行本次\(verb)", "临时授权窗口内")
+            onEvent(.info, "ev.guard.allowed", "ev.guard.allowed.detail", [verb])
             return nil
         }
         guard s.protect else { return nil }
-        onEvent(.blocked, "拦截了一次\(verb)请求", "常驻保护生效中")
-        let reason = "Anchor 正在把此卷作为内置数据盘保护。如需移除，请在 Anchor 中选择「允许本次弹出」。" as CFString
+        onEvent(.blocked, "ev.guard.blocked", "ev.guard.blocked.detail", [verb])
+        let reason = L.t("ev.guard.reason") as CFString
         return Unmanaged.passRetained(DADissenterCreate(kCFAllocatorDefault, DAReturn(kDAReturnNotPermitted), reason))
     }
 

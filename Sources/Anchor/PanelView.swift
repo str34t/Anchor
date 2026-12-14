@@ -64,15 +64,18 @@ struct PanelView: View {
                 Text("Anchor")
                     .font(.system(size: 14, weight: .bold))
                     .foregroundStyle(AnchorPalette.text)
-                Text("外置盘 · 内置化")
+                Text(L.t("panel.tagline"))
                     .font(.system(size: 9.5, weight: .medium))
                     .tracking(0.4)
                     .foregroundStyle(AnchorPalette.faint)
             }
             Spacer()
+            Button(action: a.toggleLang) { Text(L.lang.switchLabel) }
+                .buttonStyle(LangButtonStyle())
+                .help(L.t("panel.lang"))
             Button(action: a.openSetup) { Image(systemName: "slider.horizontal.3") }
                 .buttonStyle(IconButtonStyle())
-                .help("设置与安装")
+                .help(L.t("panel.settings"))
         }
         .padding(.horizontal, 14)
         .padding(.top, 13)
@@ -105,7 +108,7 @@ struct PanelView: View {
                 .font(.system(size: 10.5, weight: .medium))
                 .lineLimit(2)
             Spacer(minLength: 4)
-            Button("重试还原", action: a.retryRestore)
+            Button(L.t("panel.retry"), action: a.retryRestore)
                 .buttonStyle(SecondaryButtonStyle(compact: true))
         }
         .foregroundStyle(AnchorPalette.warning)
@@ -140,15 +143,15 @@ struct PanelView: View {
                                 .font(.system(size: 21, weight: .bold, design: .rounded))
                                 .foregroundStyle(AnchorPalette.text)
                                 .monospacedDigit()
-                            Text("GB 可用")
+                            Text(L.t("panel.gbFree"))
                                 .font(.system(size: 8.5, weight: .semibold))
                                 .tracking(0.6)
                                 .foregroundStyle(AnchorPalette.faint)
                         }
                     }
                     VStack(alignment: .leading, spacing: 7) {
-                        metaLine("已用", s.hasMount ? formatBytes(s.usedBytes) : "—")
-                        metaLine("总容量", s.totalBytes > 0 ? formatBytes(s.totalBytes) : "—")
+                        metaLine(L.t("panel.used"), s.hasMount ? formatBytes(s.usedBytes) : "—")
+                        metaLine(L.t("panel.total"), s.totalBytes > 0 ? formatBytes(s.totalBytes) : "—")
                         HStack(spacing: 5) {
                             MetaChip(symbol: "bolt.fill", text: s.busProtocol, tint: AnchorPalette.accent2)
                             MetaChip(symbol: "shippingbox.fill", text: s.fileSystem, tint: AnchorPalette.accent)
@@ -164,7 +167,7 @@ struct PanelView: View {
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(AnchorPalette.accent)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text("常驻位置")
+                        Text(L.t("panel.mountPath"))
                             .font(.system(size: 9, weight: .semibold))
                             .tracking(0.5)
                             .foregroundStyle(AnchorPalette.faint)
@@ -176,9 +179,9 @@ struct PanelView: View {
                     }
                     Spacer(minLength: 4)
                     if s.nobrowse {
-                        MetaChip(symbol: "eye.slash.fill", text: "已隐藏", tint: AnchorPalette.accent)
+                        MetaChip(symbol: "eye.slash.fill", text: L.t("panel.hidden"), tint: AnchorPalette.accent)
                     }
-                    Button("更改", action: a.chooseMountPoint)
+                    Button(L.t("panel.change"), action: a.chooseMountPoint)
                         .buttonStyle(SecondaryButtonStyle(compact: true))
                 }
             }
@@ -200,26 +203,26 @@ struct PanelView: View {
     private var policyCard: some View {
         GlassCard(padding: 10) {
             VStack(alignment: .leading, spacing: 1) {
-                SectionLabel(text: "常驻策略")
+                SectionLabel(text: L.t("panel.policy"))
                     .padding(.horizontal, 8)
                     .padding(.bottom, 3)
                 ToggleRow(symbol: "lock.shield.fill", tint: AnchorPalette.accent,
-                          title: "防止误推出",
-                          subtitle: "拦截访达 ⌘E、推出按钮与第三方卸载请求",
+                          title: L.t("panel.protect.title"),
+                          subtitle: L.t("panel.protect.sub"),
                           isOn: s.protect, set: a.setProtect)
                 ToggleRow(symbol: "eye.slash.fill", tint: AnchorPalette.accent2,
-                          title: "隐藏桌面与访达图标",
-                          subtitle: s.helperReady ? "卷不再出现在桌面、侧边栏与推出列表"
-                                                  : "需要安装后台服务并授予磁盘权限",
-                          isOn: s.hide, badge: s.helperReady ? nil : "需授权",
+                          title: L.t("panel.hide.title"),
+                          subtitle: s.helperReady ? L.t("panel.hide.sub.ok")
+                                                  : L.t("panel.hide.sub.need"),
+                          isOn: s.hide, badge: s.helperReady ? nil : L.t("panel.hide.badge"),
                           set: a.setHide)
                 ToggleRow(symbol: "power.circle.fill", tint: AnchorPalette.info,
-                          title: "开机自动挂载",
-                          subtitle: "登录即挂载到常驻位置，睡眠期间保持在线",
+                          title: L.t("panel.autoMount.title"),
+                          subtitle: L.t("panel.autoMount.sub"),
                           isOn: s.autoMount, set: a.setAutoMount)
                 ToggleRow(symbol: "arrow.triangle.2.circlepath.circle.fill", tint: AnchorPalette.success,
-                          title: "异常自动恢复",
-                          subtitle: "掉线、重新连接或唤醒后自动恢复挂载",
+                          title: L.t("panel.autoRecover.title"),
+                          subtitle: L.t("panel.autoRecover.sub"),
                           isOn: s.autoRecover, set: a.setAutoRecover)
             }
         }
@@ -228,7 +231,7 @@ struct PanelView: View {
     private var activityCard: some View {
         GlassCard(padding: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                SectionLabel(text: "动态", trailing: s.events.isEmpty ? nil : "清空", action: a.clearEvents)
+                SectionLabel(text: L.t("panel.activity"), trailing: s.events.isEmpty ? nil : L.t("panel.clear"), action: a.clearEvents)
                     .padding(.bottom, 3)
                 ScrollView(.vertical, showsIndicators: true) {
                 if s.events.isEmpty {
@@ -236,7 +239,7 @@ struct PanelView: View {
                         Image(systemName: "waveform.path.ecg")
                             .font(.system(size: 11))
                             .foregroundStyle(AnchorPalette.faint)
-                        Text("暂无动态，一切安静")
+                        Text(L.t("panel.empty"))
                             .font(.system(size: 11))
                             .foregroundStyle(AnchorPalette.faint)
                     }
@@ -262,10 +265,10 @@ struct PanelView: View {
             if s.allowanceRemaining > 0 {
                 HStack(spacing: 6) {
                     Image(systemName: "lock.open.fill").font(.system(size: 9.5, weight: .bold))
-                    Text("已放行弹出 · \(s.allowanceRemaining) 秒")
+                    Text(L.t("panel.allowance", ["\(s.allowanceRemaining)"]))
                         .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
                     Spacer()
-                    Button("立即恢复保护", action: a.revokeAllowance)
+                    Button(L.t("panel.revoke"), action: a.revokeAllowance)
                         .buttonStyle(.plain)
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(AnchorPalette.accent)
@@ -279,19 +282,19 @@ struct PanelView: View {
                 Button(action: a.openDisk) {
                     HStack(spacing: 6) {
                         Image(systemName: "folder.fill").font(.system(size: 11, weight: .bold))
-                        Text("打开数据盘")
+                        Text(L.t("panel.openDisk"))
                     }
                 }
                 .buttonStyle(PrimaryButtonStyle())
 
                 Menu {
-                    Button("允许本次弹出（120 秒）", action: a.allowEject)
-                    Button("立即重新挂载", action: a.remount)
+                    Button(L.t("menu.allowEject"), action: a.allowEject)
+                    Button(L.t("menu.remount"), action: a.remount)
                     Divider()
-                    Button("安全移除硬盘…", action: a.safeRemove)
-                    Button("设置与安装…", action: a.openSetup)
+                    Button(L.t("panel.menu.safeRemove"), action: a.safeRemove)
+                    Button(L.t("panel.settings") + "…", action: a.openSetup)
                     Divider()
-                    Button("退出 Anchor", action: a.quit)
+                    Button(L.t("menu.quit"), action: a.quit)
                 } label: {
                     Image(systemName: "ellipsis")
                         .font(.system(size: 13, weight: .bold))
